@@ -16,10 +16,12 @@
 
 import {
 	type ActionableEntry,
+	type AnyEnumFrom,
 	type AnyPoint,
 	type AnyValuedPoint,
 	actionableEntries,
 	axisForRegion,
+	type BoundDisplay,
 	buttonPresenter,
 	canonicalItemPoint,
 	configuration,
@@ -36,6 +38,7 @@ import {
 	type PaletteCore,
 	type PaletteRegion,
 	type Runnable,
+	resolveEnumBound,
 	type SurfaceContext,
 	selectClosedLabel,
 	selectPresenter,
@@ -191,15 +194,17 @@ export function selectWatermark(): HTMLElement {
 
 export function boundOf(
 	core: PaletteCore | PreviewCore,
-	pointId: string | undefined
-): {
-	point: AnyPoint | undefined
-	value: unknown
-	bags: readonly (import('@palettable/core').ValuesBag | undefined)[]
-} {
-	const point = pointId !== undefined ? core.getDefinition(pointId) : undefined
-	const bags = core.resolveBags(point?.uses)
-	return { point, value: liveValue(core, point), bags }
+	pointId: string | undefined,
+	item?: ToolbarItem
+): BoundDisplay {
+	const bound = resolveEnumBound(item ?? { point: pointId ?? '' }, core, pointId)
+	return {
+		point: bound.point,
+		value: bound.value,
+		bags: bound.bags,
+		virtual: bound.virtual,
+		virtualKey: bound.virtualKey,
+	}
 }
 
 /**
@@ -353,8 +358,8 @@ export function renderSelect(context: HeadContext): HTMLElement {
 	const { core, item, surface } = context
 	const resolver = context.iconResolver
 	const display = context.display
-	const { point, value, bags } = boundOf(core, pointIdOf(item))
-	const view = selectPresenter(item, { point, value, bags }, surface, display)
+	const { point, value, bags, virtual, virtualKey } = boundOf(core, pointIdOf(item), item)
+	const view = selectPresenter(item, { point, value, bags, virtual, virtualKey }, surface, display)
 	const closedLabel = selectClosedLabel(view)
 	const [box, trigger, _chip, toolIcon, valueIcon, label] = sel(
 		selectShellTemplate({
@@ -529,8 +534,8 @@ export function renderSegmented(context: HeadContext): HTMLElement {
 	const { core, item, surface } = context
 	const resolver = context.iconResolver
 	const display = context.display
-	const { point, value, bags } = boundOf(core, pointIdOf(item))
-	const view = selectPresenter(item, { point, value, bags }, surface, display)
+	const { point, value, bags, virtual, virtualKey } = boundOf(core, pointIdOf(item), item)
+	const view = selectPresenter(item, { point, value, bags, virtual, virtualKey }, surface, display)
 	const [group] = sel(
 		segmentedShellTemplate({
 			tone: view.tone,
@@ -1364,6 +1369,7 @@ export type PreviewCore = {
 	}
 	readonly points: readonly AnyPoint[]
 	getDefinition(id: string): AnyPoint | undefined
+	getVirtual(id: string): AnyEnumFrom | undefined
 	resolveBags(uses: readonly string[] | undefined): readonly (ValuesBag | undefined)[]
 	readValue(id: string): unknown
 	writeValue(id: string, value: unknown): void
@@ -1435,6 +1441,7 @@ export function createPreviewCore(
 		values,
 		points: live.points,
 		getDefinition: (id: string) => live.getDefinition(id),
+		getVirtual: (id: string) => live.getVirtual(id),
 		resolveBags: (_uses) => bags,
 		readValue: (id: string) => values.get(id),
 		writeValue: (id: string, value: unknown) => {

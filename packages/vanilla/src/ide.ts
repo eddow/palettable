@@ -40,15 +40,18 @@ import {
 	type DropZone,
 	draggingEmptiesTrackIndex,
 	draggingWholeParkingRow,
+	enumWatchIds,
 	filterCommandEntries,
 	type HighlightState,
 	type Hoverable,
 	isActionPoint,
+	isInlineSpec,
 	isValuedPoint,
 	type LayoutOp,
 	type PaletteCore,
 	type PaletteRegion,
 	paletteDerivedVariants,
+	resolveEnumBound,
 	type SlideFrame,
 	type SurfaceContext,
 	selectClosedLabel,
@@ -314,9 +317,15 @@ function updateToolNode(
 ): void {
 	const control = (item as { control?: unknown }).control
 	const pointId = pointIdOf(item)
-	const point = pointId !== undefined ? core.getDefinition(pointId) : undefined
-	const value = liveValue(core, point)
-	const bags = core.resolveBags(point?.uses)
+	const bound =
+		control === 'select' || control === 'segmented'
+			? resolveEnumBound(item, core, pointId)
+			: undefined
+	const point = bound?.point ?? (pointId !== undefined ? core.getDefinition(pointId) : undefined)
+	const value = bound !== undefined ? bound.value : liveValue(core, point)
+	const bags = bound?.bags ?? core.resolveBags(point?.uses)
+	const virtual = bound?.virtual
+	const virtualKey = bound?.virtualKey
 	switch (control) {
 		case 'toggle': {
 			const view = togglePresenter(item, { point, value, bags }, display)
@@ -332,7 +341,12 @@ function updateToolNode(
 			return
 		}
 		case 'select': {
-			const view = selectPresenter(item, { point, value, bags }, surface, display)
+			const view = selectPresenter(
+				item,
+				{ point, value, bags, virtual, virtualKey },
+				surface,
+				display
+			)
 			const closedLabel = selectClosedLabel(view)
 			const trigger = node.querySelector('.palette-default-select-trigger')
 			// Icons nest inside the value chip (tool icon + value icon, like
@@ -422,7 +436,12 @@ function updateToolNode(
 			return
 		}
 		case 'segmented': {
-			const view = selectPresenter(item, { point, value, bags }, surface, display)
+			const view = selectPresenter(
+				item,
+				{ point, value, bags, virtual, virtualKey },
+				surface,
+				display
+			)
 			const group =
 				node.classList.contains('palette-default-segmented') && node instanceof HTMLElement
 					? node
@@ -773,6 +792,60 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 	function bindTool(content: HTMLElement, item: ToolbarItem, surface: SurfaceContext): void {
 		const control = (item as { control?: unknown }).control
 		const pointId = pointIdOf(item)
+		// Enum tools (`select` / `segmented`) resolve through
+		// `resolveEnumBound`: plain `enum` points behave as before, while
+		// `enum-from` virtuals subscribe to the virtual id + source id
+		// (source writes move the displayed key; re-defines swap options).
+		// `resolveEnumBound` carries no `Definition` notification itself —
+		// `enumWatchIds` lists the registry ids to watch.
+		const boundEnum =
+			control === 'select' || control === 'segmented'
+				? resolveEnumBound(item, core, pointId)
+				: undefined
+		if (boundEnum !== undefined) {
+			const watch = enumWatchIds(item, core, pointId)
+			const update = () =>
+				updateToolNode(core, item, surface, content, iconResolver, currentDisplay(), themeActive)
+			const unsubs: Unsubscribe[] = []
+			for (const id of watch.valueIds) unsubs.push(core.values.subscribe(id, () => update()))
+			for (const id of watch.definitionIds) {
+				unsubs.push(
+					core.subscribeDefinitions((changed) => {
+						if (changed === id) update()
+					})
+				)
+			}
+			// Context-backed virtual sources disable on skeleton like plain
+			// context tools: subscribe to context + can flips for the ids.
+			// Uses come from the source definition (via the bound bags is
+			// positional — recover names from the registry instead).
+			const sourceId = boundEnum.virtual?.source
+			const sourceDef = sourceId !== undefined ? core.getDefinition(sourceId) : undefined
+			const uses = sourceDef?.uses ?? []
+			if (uses.length > 0) {
+				unsubs.push(
+					core.subscribeContext((bagName, changed) => {
+						if (!uses.includes(bagName)) return
+						if (sourceId !== undefined && (changed.length === 0 || changed.includes(sourceId)))
+							update()
+					})
+				)
+				for (const id of watch.valueIds) {
+					unsubs.push(
+						core.subscribeCan((changed) => {
+							if (changed === id) update()
+						})
+					)
+				}
+			}
+			if (unsubs.length > 0) toolBindings.set(content, unsubs)
+			return
+		}
+		const spec = (item as { point?: unknown }).point
+		// Inline virtual specs carry no registry definition (`getDefinition`
+		// is `undefined`) and only bind through `resolveEnumBound` above —
+		// a non-enum control on one renders nothing to subscribe.
+		if (isInlineSpec(spec)) return
 		const point = pointId !== undefined ? core.getDefinition(pointId) : undefined
 		const update = () =>
 			updateToolNode(core, item, surface, content, iconResolver, currentDisplay(), themeActive)

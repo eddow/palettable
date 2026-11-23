@@ -11,15 +11,16 @@
 import {
 	type AnyPoint,
 	axisForRegion,
+	type BoundDisplay,
 	canonicalItemPoint,
 	type DisplayStrings,
 	isValuedPoint,
 	type PaletteCore,
 	type PaletteRegion,
+	resolveEnumBound,
 	type SurfaceContext,
 	type ToolbarItem,
 	type Track,
-	type ValuesBag,
 } from '@palettable/core'
 import type { IdeStrings } from './strings.js'
 
@@ -93,15 +94,17 @@ export function pointIdOf(item: ToolbarItem): string | undefined {
 
 export function boundOf(
 	core: PaletteCore,
-	pointId: string | undefined
-): {
-	point: AnyPoint | undefined
-	value: unknown
-	bags: readonly (ValuesBag | undefined)[]
-} {
-	const point = pointId !== undefined ? core.getDefinition(pointId) : undefined
-	const bags = core.resolveBags(point?.uses)
-	return { point, value: liveValue(core, point), bags }
+	pointId: string | undefined,
+	item?: ToolbarItem
+): BoundDisplay {
+	const bound = resolveEnumBound(item ?? { point: pointId ?? '' }, core, pointId)
+	return {
+		point: bound.point,
+		value: bound.value,
+		bags: bound.bags,
+		virtual: bound.virtual,
+		virtualKey: bound.virtualKey,
+	}
 }
 
 /**

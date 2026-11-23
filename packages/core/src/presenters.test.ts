@@ -15,10 +15,12 @@ import {
 	drawerCloseOnClickOf,
 	drawerOpenOf,
 	enumFromDisplayKey,
+	enumWatchIds,
 	headMeta,
 	headTooltip,
 	isPresenterDrawerItem,
 	resolveControl,
+	resolveEnumBound,
 	resolveTheme,
 	selectClosedLabel,
 	selectPresenter,
@@ -820,5 +822,72 @@ describe('enum-from display helper', () => {
 	it('detects drawer items', () => {
 		expect(isPresenterDrawerItem({ point: 'drawer', control: 'drawer', toolbar: [] })).toBe(true)
 		expect(isPresenterDrawerItem({ point: 'a' })).toBe(false)
+	})
+})
+
+describe('resolveEnumBound (enum-from tool binding)', () => {
+	const virtual = {
+		id: 'speedPreset',
+		label: 'Speed preset',
+		source: 'gameSpeed',
+		kind: 'enum-from',
+		options: [
+			{ key: 'slow', value: 0.5 },
+			{ key: 'normal', value: 1 },
+		],
+	} as const
+	const core = {
+		getDefinition: (id: string) =>
+			id === 'gameSpeed'
+				? { id: 'gameSpeed', label: 'Speed', type: 'number' as const }
+				: id === 'theme'
+					? {
+							id: 'theme',
+							label: 'Theme',
+							type: 'enum' as const,
+							constraints: { options: [{ value: 'light' }, { value: 'dark' }] },
+						}
+					: undefined,
+		getVirtual: (id: string) => (id === 'speedPreset' ? { ...virtual } : undefined),
+		readValue: (id: string) => (id === 'gameSpeed' ? 1 : undefined),
+		resolveBags: () => [],
+	}
+
+	it('resolves a registered virtual to its enum options + display key', () => {
+		const bound = resolveEnumBound({ point: 'speedPreset' }, core, 'speedPreset')
+		expect(bound.virtual?.id).toBe('speedPreset')
+		expect(bound.virtualKey).toBe('normal')
+		expect(bound.point?.type).toBe('enum')
+		const view = selectPresenter({ point: 'speedPreset' }, bound, surface)
+		expect(view.value).toBe('normal')
+		expect(view.options.map((option) => option.value)).toEqual(['slow', 'normal'])
+		expect(view.select('slow')).toEqual({ kind: 'set', point: 'speedPreset', value: 'slow' })
+	})
+
+	it('resolves an inline virtual without a registry entry', () => {
+		const bound = resolveEnumBound({ point: { ...virtual } }, core, 'speedPreset')
+		expect(bound.virtual?.id).toBe('speedPreset')
+		expect(bound.virtualKey).toBe('normal')
+	})
+
+	it('falls back to the plain enum point when no virtual binds', () => {
+		const bound = resolveEnumBound({ point: 'theme' }, core, 'theme')
+		expect(bound.virtual).toBeUndefined()
+		expect(bound.point?.id).toBe('theme')
+	})
+
+	it('lists value + definition ids for subscriptions', () => {
+		expect(enumWatchIds({ point: 'speedPreset' }, core, 'speedPreset')).toEqual({
+			definitionIds: ['speedPreset', 'gameSpeed'],
+			valueIds: ['speedPreset', 'gameSpeed'],
+		})
+		expect(enumWatchIds({ point: { ...virtual } }, core, 'speedPreset')).toEqual({
+			definitionIds: [],
+			valueIds: ['gameSpeed'],
+		})
+		expect(enumWatchIds({ point: 'theme' }, core, 'theme')).toEqual({
+			definitionIds: ['theme'],
+			valueIds: ['theme'],
+		})
 	})
 })

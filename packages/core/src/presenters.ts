@@ -31,6 +31,7 @@
  * agree on control eligibility).
  */
 
+import type { ValuesBag } from './context.js'
 import type { ControlCapability, ControlDefaults, ControlRegistry } from './controls.js'
 import { familyOfPoint } from './controls.js'
 import type { PaletteRegion, SurfaceContext, ToolbarItem } from './layout.js'
@@ -40,7 +41,8 @@ import { isActionPoint, isNothingPoint, isValuedPoint } from './points.js'
 import type { Runnable } from './runnable.js'
 import type { LocaleBundle } from './strings.js'
 import type { EnumOption } from './type.js'
-import { matchEnumOption } from './virtual.js'
+import type { AnyEnumFrom } from './virtual.js'
+import { isEnumFromPoint, isInlineSpec, matchEnumOption, readEnumFrom } from './virtual.js'
 
 /**
  * Render-time display dictionaries (optional — every field falls back).
@@ -244,6 +246,7 @@ export function resolveControl(
 
 /** Display inputs for one bound point: definition + current value + bags. */
 export type BoundDisplay = {
+	/** Definition — or the derived enum point synthesized for a virtual tool (see `resolveEnumBound`). */
 	readonly point: AnyPoint | undefined
 	/** Current value (root-bag value or enum-from key — resolved by the adapter). */
 	readonly value: unknown
@@ -252,7 +255,14 @@ export type BoundDisplay = {
 	 * `buttonPresenter` evaluates functional `can` against these when no
 	 * explicit `can` override is passed.
 	 */
-	readonly bags?: readonly (import('./context.js').ValuesBag | undefined)[]
+	readonly bags?: readonly (ValuesBag | undefined)[]
+	/**
+	 * `enum-from` virtual backing this tool, when bound through
+	 * `resolveEnumBound`. Select heads prefer this over `point` for options.
+	 */
+	readonly virtual?: AnyEnumFrom
+	/** Display key of the current source value (`undefined` = skeleton). */
+	readonly virtualKey?: string
 }
 
 /**
@@ -625,6 +635,9 @@ export function selectClosedLabel(
 
 /** View-model for an enum point: current icon/value + display-filtered options.
  * Skeleton: non-string `bound.value` (incl. `undefined`) → `value: undefined`.
+ * Virtual-backed tools (`resolveEnumBound`) present their `enum-from`
+ * options instead: `value` is the `virtualKey` and each option selects the
+ * display key (core routes the runnable to the source value).
  */
 export function selectPresenter(
 	item: ToolbarItem,
@@ -633,6 +646,9 @@ export function selectPresenter(
 	display?: DisplayStrings
 ): SelectPresenter {
 	const meta = headMeta(item, display, bound.point)
+	const virtual = bound.virtual
+	if (virtual !== undefined && isEnumFromPoint(virtual))
+		return selectVirtualPresenter(item, bound, virtual, surface, display, meta)
 	const pointId = bound.point?.id ?? ''
 	const value = typeof bound.value === 'string' ? bound.value : undefined
 	const optionsList =
@@ -681,6 +697,176 @@ export function selectPresenter(
 		})),
 		select: (next: string): Runnable => ({ kind: 'set', point: pointId, value: next }),
 	}
+}
+
+/**
+ * Virtual-backed select view-model: the `enum-from` options present as the
+ * enum list (display keys), the current value is the `virtualKey`, and
+ * selecting a key runs a virtual `set` (core maps it to the source value).
+ */
+function selectVirtualPresenter(
+	item: ToolbarItem,
+	bound: BoundDisplay,
+	virtual: AnyEnumFrom,
+	surface: SurfaceContext,
+	display: DisplayStrings | undefined,
+	meta: HeadMeta
+): SelectPresenter {
+	const pointId = virtual.id
+	const value = typeof bound.virtualKey === 'string' ? bound.virtualKey : undefined
+	const optionsList = [...virtual.options]
+	const showText = showTextOf(item)
+	const matched =
+		value !== undefined ? optionsList.find((option) => option.key === value) : undefined
+	const currentEntry: SelectCurrent | undefined =
+		matched !== undefined
+			? {
+					value: matched.key,
+					icon: typeof matched.icon === 'string' ? matched.icon : undefined,
+					label: optionLabelText(virtualOptionLabel(matched), display, pointId),
+				}
+			: undefined
+	const currentIcon = matched !== undefined ? matched.icon : undefined
+	return {
+		title: headTooltip(item, meta.hint, display, bound.point),
+		tone: meta.tone,
+		label: meta.label,
+		toolIcon: meta.icon,
+		icon: typeof currentIcon === 'string' ? currentIcon : meta.icon,
+		direction: surface.axis === 'vertical' ? 'vertical' : 'horizontal',
+		region: surface.region,
+		showText,
+		showFilter: showFilterOf(item),
+		value,
+		isSkeleton: currentEntry === undefined,
+		can: valuedCan(bound),
+		current: currentEntry,
+		options: optionsList.map((option) => ({
+			value: option.key,
+			text: choiceText(virtualOptionLabel(option), showText, display, pointId),
+			icon: choiceIcon(virtualOptionLabel(option)),
+			label: choiceLabel(virtualOptionLabel(option), showText, display, pointId),
+			can: option.can !== false,
+		})),
+		listOptions: optionsList.map((option) => ({
+			value: option.key,
+			icon: typeof option.icon === 'string' ? option.icon : undefined,
+			label: optionLabelText(virtualOptionLabel(option), display, pointId),
+			can: option.can !== false,
+		})),
+		select: (next: string): Runnable => ({ kind: 'set', point: pointId, value: next }),
+	}
+}
+
+/** View an `enum-from` option as an `EnumOption` keyed by display key. */
+function virtualOptionLabel(option: {
+	readonly key: string
+	readonly label?: string
+	readonly icon?: unknown
+	readonly keywords?: readonly string[]
+}): EnumOption {
+	return { value: option.key, label: option.label, icon: option.icon as string | undefined }
+}
+
+// ── resolveEnumBound: inline + registered virtual tool binding ────────────────
+
+/** Minimal core surface `resolveEnumBound` reads (avoids a core↔presenters cycle). */
+export type EnumBoundCore = {
+	getDefinition(id: string): AnyPoint | undefined
+	getVirtual(id: string): AnyEnumFrom | undefined
+	readValue(id: string): unknown
+	resolveBags(uses: readonly string[] | undefined): readonly (ValuesBag | undefined)[]
+}
+
+/**
+ * Resolve the enum binding for a toolbar item: a plain `enum` point, or an
+ * `enum-from` virtual (registered by id, or inline on the item).
+ *
+ * Virtual tools present the `enum-from` options as the enum list: the bound
+ * `value` is the source value, `virtualKey` is its display key, and `point`
+ * is the source definition narrowed to the `enum` family so capability /
+ * fallback chains agree. Selecting a key runs a virtual `set` runnable —
+ * core maps it to the source value (`resolveEnumSourceValue`).
+ */
+export function resolveEnumBound(
+	item: ToolbarItem,
+	core: EnumBoundCore,
+	pointId: string | undefined
+): BoundDisplay {
+	const spec = (item as { point?: unknown }).point
+	const inline = isInlineSpec(spec) ? spec : undefined
+	const virtual = inline ?? (pointId !== undefined ? core.getVirtual(pointId) : undefined)
+	if (virtual === undefined || !isEnumFromPoint(virtual)) {
+		const point = pointId !== undefined ? core.getDefinition(pointId) : undefined
+		const bags = core.resolveBags(point?.uses)
+		return { point, value: liveBoundValue(core, point), bags }
+	}
+	const source = core.getDefinition(virtual.source)
+	const sourceValue = readSourceValue(core, virtual.source)
+	const bags = core.resolveBags(source?.uses)
+	const enumPoint =
+		source !== undefined && isValuedPoint(source)
+			? ({
+					id: virtual.id,
+					label: virtual.label,
+					description: virtual.description,
+					keywords: source.keywords ?? virtual.keywords,
+					icon: virtual.icon ?? source.icon,
+					type: 'enum',
+					constraints: { options: virtual.options.map((option) => ({ value: option.key })) },
+					uses: source.uses,
+					can: source.can,
+				} as AnyPoint)
+			: undefined
+	return {
+		point: enumPoint,
+		value: sourceValue,
+		bags,
+		virtual,
+		virtualKey: readEnumFrom(virtual, sourceValue),
+	}
+}
+
+/** Live bound value (lenient: missing bag / skeleton → `undefined`). */
+function liveBoundValue(core: EnumBoundCore, point: AnyPoint | undefined): unknown {
+	if (point === undefined || !isValuedPoint(point)) return undefined
+	try {
+		return core.readValue(point.id)
+	} catch {
+		return undefined
+	}
+}
+
+/** Source value of an `enum-from` virtual (lenient: missing → `undefined`). */
+function readSourceValue(core: EnumBoundCore, sourceId: string): unknown {
+	try {
+		return core.readValue(sourceId)
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * Definition + value ids a select/segmented tool subscribes to: the bound
+ * point for plain enums, the virtual id + source id for `enum-from` tools
+ * (source writes move the displayed key; virtual re-defines swap options).
+ * Inline specs carry no registry entry — the source id alone is watched.
+ */
+export function enumWatchIds(
+	item: ToolbarItem,
+	core: Pick<EnumBoundCore, 'getVirtual'>,
+	pointId: string | undefined
+): {
+	readonly definitionIds: readonly string[]
+	readonly valueIds: readonly string[]
+} {
+	const spec = (item as { point?: unknown }).point
+	if (isInlineSpec(spec)) return { definitionIds: [], valueIds: [spec.source] }
+	if (pointId === undefined) return { definitionIds: [], valueIds: [] }
+	const virtual = core.getVirtual(pointId)
+	if (virtual !== undefined && isEnumFromPoint(virtual))
+		return { definitionIds: [pointId, virtual.source], valueIds: [pointId, virtual.source] }
+	return { definitionIds: [pointId], valueIds: [pointId] }
 }
 
 // ── Slider (number) ─────────────────────────────────────────────────────────

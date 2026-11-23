@@ -1,6 +1,6 @@
 # Testing
 
-## Core unit (Vitest, node) — 328 tests, 16 files
+## Core unit (Vitest, node) — 400 tests, 17 files
 
 Run: `pnpm --filter @palettable/core test`. Config:
 `packages/core/vitest.config.ts` (`environment: 'node'`, alias
@@ -19,7 +19,7 @@ Run: `pnpm --filter @palettable/core test`. Config:
 | `src/core.test.ts` | `PaletteCore` registry, `values` store (raw, virtual-unaware), sync `run` (setters/toggles/steps/virtuals), `canRunStep` (bounds-checked) + `run` clamping at min/max, `resolveTargetVirtual` (registered + inline), `subscribeLayout`, `resetAll`, `dispose` |
 | `src/command-box.test.ts` | builders (`paletteCommandEntries` run/catalog incl. toggle + bounds-aware step `can`, `paletteAddItemEntries`, `paletteDerivedVariants`, `paletteEnumSubsetValues`), query model (`tokenizeQuery`/`trimLastToken`/`filterCommandEntries`/`suggestCommandKeywords`/`parseCommandInput`/availability) |
 | `src/console.test.ts` | `ConsoleStore` open/close/toggle + add-state + listeners, `consolePointDescriptor` |
-| `src/presenters.test.ts` | `axisForRegion`/drawer rules, `resolveControl` fallback chain, button/toggle/status/select/slider view-models, configurator pure parts, enum-from display helper |
+| `src/presenters.test.ts` | `axisForRegion`/drawer rules, `resolveControl` fallback chain, button/toggle/status/select/slider view-models, configurator pure parts, enum-from display helper + `resolveEnumBound`/`enumWatchIds` tool binding |
 | `src/phase2.test.ts` | track-space math, `canonicalItemTool` (incl. inline ids) / `itemFingerprint`, ownership, `configuration` |
 | `src/render.test.ts` | Node-only import (no timers), golden render model (byte-identical + JSON round-trip), values/descriptors/controls/keystrokes, virtuals (enum-from key/setter), drawers (recursion + depth bound), version/unknown-point rejection, hydration round-trip, action isolation, config-pinning, import-graph + determinism, value codecs |
 | `src/context.test.ts` | `ValuesBag` (frozen get, `setTree` batching, per-key notify, lock → `PaletteWriteError`, `asObject`), `NothingPoint` guards + `initialValues`/`setMany` rejection, core registry (`setContext` replace / `removeContext` / root `getBag('')` / `resolveBags` / `subscribeContext` / `evaluateCan` / `subscribeCan` flips-only / `dispose`), `dualSourceValue` + param-array accessors, `buttonPresenter` functional `can` |
@@ -33,7 +33,7 @@ Gotchas:
 - `defineVirtual` re-defining the same virtual id is allowed; a new virtual
   colliding with a point id throws `duplicate point id`.
 
-## Vanilla unit (Vitest, jsdom) — 51 tests, 9 files
+## Vanilla unit (Vitest, jsdom) — 122 tests, 11 files
 
 Run: `pnpm --filter @palettable/vanilla test`. Config:
 `packages/vanilla/vitest.config.ts` (jsdom, `include: ['src/**/*.test.ts']`).
@@ -55,6 +55,7 @@ Run: `pnpm --filter @palettable/vue test`. Config:
 | File | Covers |
 | ---- | ------ |
 | `src/layout/adapter-pair.test.ts` | adapter-pair layout parity (publication §2.a): the same five workflows (add tool / run command / update value / save + restore / cross-track drag) driven through both mounted adapters (`createIDE` + `PaletteIde`), asserting equivalent values (`asObject`) and byte-identical `JSON.stringify(getSnapshot())` after each step. The vanilla import is a unit-test-only relative path to `../../../vanilla/src/ide.js` (no package dependency); typecheck covers it via the Vue tsconfig. |
+| `src/layout/enum-from-pair.test.ts` | adapter-pair enum-from parity (publication §3, first item): a non-enum valued point bound to named presets, driven through both mounted adapters (`createIDE` + `PaletteIde`) — preset selection through the mounted select writes the source value, and a source-side write moves the displayed selection in both adapters. Same test-only vanilla relative import. |
 
 ## E2E (Playwright)
 

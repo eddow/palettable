@@ -173,6 +173,54 @@ Absent key = default everywhere. Adapters read via core presenters /
 Enum `values`/`keywords` live on the point definition (consumer-owned), not
 per-item config; enum subsets arrive via `VirtualPoints` (`enum-from`).
 
+### Enum-from presets (named values for any valued point)
+
+Consumers supply the predefined values as an `enum-from` virtual — either
+up front (`new PaletteCore(points, { virtuals: [...] })`) or live
+(`core.defineVirtual(...)` / `core.removeVirtual(...)`; re-defining the same
+virtual id is allowed). Each option names the display key plus the source
+value it writes:
+
+```ts
+const core = new PaletteCore(
+	[{ id: 'gameSpeed', label: 'Game speed', type: 'number' }],
+	{
+		initialValues: { gameSpeed: 1 },
+		virtuals: [
+			{
+				id: 'speedPreset',
+				label: 'Speed preset',
+				source: 'gameSpeed',
+				kind: 'enum-from',
+				options: [
+					{ key: 'slow', value: 0.5 },
+					{ key: 'normal', value: 1 },
+					{ key: 'fast', value: 2 },
+				],
+			},
+		],
+		initialLayout: {
+			version: 1,
+			borders: {
+				top: [[{ space: 1, toolbar: [{ point: 'speedPreset', control: 'select' }] }]],
+				right: [],
+				bottom: [],
+				left: [],
+			},
+		},
+	}
+)
+```
+
+Bind the tool to the virtual id (`{ point: 'speedPreset', control: 'select' }`
+— `segmented` works the same): the select lists the option keys, shows the
+key matching the live source value (`1` → `normal`), and selecting a key runs
+a virtual `set` that core maps to the source value (`fast` → `gameSpeed = 2`).
+Writing the source directly (`core.writeValue('gameSpeed', 0.5)`) moves the
+displayed selection (`slow`) without touching the tool. Both adapters resolve
+the same binding (`resolveEnumBound` + `enumWatchIds` in core, so source
+writes and virtual re-defines sync in place).
+
 Control-switch cleanup (`configuratorControlCleanup`) prunes stale keys:
 sliders keep `showValue`; `select` keeps `showText` + `showFilter`;
 `segmented` keeps `showText`; `drawer` keeps `open` + `closeOnClick`; `status` keeps

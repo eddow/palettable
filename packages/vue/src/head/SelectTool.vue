@@ -14,7 +14,7 @@
  * state. Opens on click only, never hover.
  */
 import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
-import { selectClosedLabel, selectPresenter } from '@palettable/core'
+import { enumWatchIds, selectClosedLabel, selectPresenter } from '@palettable/core'
 import { resolveIdeStrings } from '../strings.js'
 import {
 	SELECT_WATERMARK_CLASS,
@@ -31,9 +31,36 @@ const filter = ref('')
 const boxRef = useTemplateRef<HTMLElement>('box')
 const triggerRef = useTemplateRef<HTMLButtonElement>('trigger')
 
+/** Reactive tick: value/definition writes bump the revision so `view` recomputes. */
+const enumTick = ref(0)
+
+let stopEnumWatch: (() => void) | undefined
+function watchEnum(): void {
+	stopEnumWatch?.()
+	const { core, item } = props.context
+	const watch = enumWatchIds(item, core, pointIdOf(item))
+	const unsubs = [
+		...watch.valueIds.map((id) => core.values.subscribe(id, () => (enumTick.value += 1))),
+		...watch.definitionIds.map((id) =>
+			core.subscribeDefinitions((changed) => {
+				if (changed === id) enumTick.value += 1
+			})
+		),
+	]
+	stopEnumWatch = () => {
+		for (const unsub of unsubs) unsub()
+	}
+}
+
+watchEnum()
+
+onBeforeUnmount(() => stopEnumWatch?.())
+
 const view = computed(() => {
+	void enumTick.value
 	const { core, item, surface, display } = props.context
-	return selectPresenter(item, boundOf(core, pointIdOf(item)), surface, display)
+	const bound = boundOf(core, pointIdOf(item), item)
+	return selectPresenter(item, bound, surface, display)
 })
 
 const closedLabel = computed(() => selectClosedLabel(view.value))

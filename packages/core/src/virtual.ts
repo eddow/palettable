@@ -54,6 +54,9 @@ export type EnumFromDefinition<V = unknown> = VirtualPointBase & {
 
 export type VirtualPoint<V = unknown> = EnumFromDefinition<V>
 
+/** Any `enum-from` definition regardless of value type (adapter-facing). */
+export type AnyEnumFrom = EnumFromDefinition<unknown>
+
 export function isEnumFromPoint(
 	point: VirtualPoint | null | undefined
 ): point is EnumFromDefinition {
