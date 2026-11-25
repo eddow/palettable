@@ -107,26 +107,26 @@ The demo renders the **Stellar Outpost** space-colony sim — all four borders p
 
 ## Docs
 
-Start with `docs/getting-started.md` (setup, demo tour, first palette), then:
+Start with `openspec/specs/getting-started/spec.md` (setup, demo tour, first palette), then:
 
-- `docs/architecture.md` — decisions, runtime mapping, phase history
-- `docs/core-concepts.md` — points, tools, specs, registry, `uses` contract
-- `docs/layout-and-drag.md` — borders/tracks/spacing, drag sessions
-- `docs/movements.md` — toolbar movement & reorganisation principles
-- `docs/command-box.md` — entries, model, add/catalog flows
-- `docs/using-the-default-head.md` — shipped head, extension/override patterns
-- `docs/creating-a-head.md` — presenter contract, custom tools
-- `docs/theming.md` — stylesheets, tokens, demo wiring
-- `docs/testing.md` — unit + e2e inventory, gotchas
+- `openspec/specs/architecture/spec.md` — decisions, runtime mapping, phase history
+- `openspec/specs/core-concepts/spec.md` — points, tools, specs, registry, `uses` contract
+- `openspec/specs/layout-drag/spec.md` — borders/tracks/spacing, drag sessions
+- `openspec/specs/movements/spec.md` — toolbar movement & reorganisation principles
+- `openspec/specs/command-box/spec.md` — entries, model, add/catalog flows
+- `openspec/specs/default-head/spec.md` — shipped head, extension/override patterns
+- `openspec/specs/creating-head/spec.md` — presenter contract, custom tools
+- `openspec/specs/theming/spec.md` — stylesheets, tokens, demo wiring
+- `openspec/specs/testing/spec.md` — unit + e2e inventory, gotchas
 
-Active work follows the [publication roadmap](docs/specs/publication.md).
-Verified architectural decisions and usage instructions live in `docs/`.
+Active work follows the [publication change](openspec/changes/publication/).
+Verified architectural decisions and usage instructions live in `openspec/specs/`.
 
 ## Testing
 
 - Core unit (Vitest, node): `pnpm --filter @palettable/core test`
 - Vanilla unit: `pnpm --filter @palettable/vanilla test`
-- E2E (Playwright): `pnpm test:e2e` — see `docs/testing.md` for the full inventory.
+- E2E (Playwright): `pnpm test:e2e` — see `openspec/specs/testing/spec.md` for the full inventory.
 
 ## Status
 

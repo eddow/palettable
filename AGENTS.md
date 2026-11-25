@@ -1,18 +1,18 @@
 # Development Protocol & Architectural Guidelines
 
-## Documentation & Planning Workflow (`/docs/specs/` vs `/docs/`)
+## Documentation & Planning Workflow (`openspec/changes/` vs `openspec/specs/`)
 
 The repository relies on a strict lifecycle for tracking tasks and recording architectural decisions:
 
-* **The `/docs/specs/` Directory:** Houses all active TODOs, roadmap items, and feature implementation checklists.
-* **The `/docs/` Directory:** Houses permanent documentation covering foundational choices, architectural blueprints, security specs, and coding standards.
+* **The `openspec/changes/` Directory:** Houses all active proposals, roadmaps, and feature implementation checklists (`proposal.md` + `tasks.md` + delta `specs/` per change).
+* **The `openspec/specs/` Directory:** Houses permanent behavior contracts covering foundational choices, architectural blueprints, security specs, and coding standards (one `spec.md` per capability with `## Purpose` + `## Requirements`).
 
 ### Execution Rule
 
-When implementing features, tasks must be pulled directly from `/docs/specs/`. Once a task is fully implemented, verified, and tested:
+When implementing features, tasks must be pulled directly from the active change under `openspec/changes/`. Once a task is fully implemented, verified, and tested:
 
-1. **Remove** the completed item from the active file inside `/docs/specs/`.
-2. **Migrate or update** any permanent technical details, rules, or system documentation into the appropriate file inside `/docs/`.
+1. **Check off** the completed item in that change's `tasks.md`.
+2. **Archive** the change once complete (`openspec archive <name>`), which folds delta requirements into `openspec/specs/`.
 
 ## Local recipes
 

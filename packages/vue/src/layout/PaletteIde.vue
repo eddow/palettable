@@ -162,6 +162,8 @@ let draggingState: DraggingState | undefined
 let slideGrabOffset: number | undefined
 let slideItemGrab: { readonly x: number; readonly y: number } | undefined
 let slideRearmEvent: PointerEvent | undefined
+/** Re-arm deferred past the declarative re-render (held pointer event). */
+let pendingSlideRearmEvent: PointerEvent | undefined
 let slideToolbar: Toolbar | undefined
 let slideDelta: number | undefined
 let slideQueued = false
@@ -479,6 +481,27 @@ function applyStructureEvent(): void {
 		if (root instanceof HTMLElement) clearGapClasses(root)
 		reapplyHighlights()
 		applyDragChrome()
+		// Deferred slide re-arm: the re-render has now flushed and the
+		// registry points at fresh nodes, so measure against post-commit
+		// geometry (vanilla measures synchronously on its reused node).
+		const pending = pendingSlideRearmEvent
+		pendingSlideRearmEvent = undefined
+		if (pending !== undefined && dragSession !== undefined) {
+			const live = sessionState(dragSession)
+			const target = live.origin.toolbar
+			const node = barRegistry.elementOfToolbar(target)
+			if (live.isWholeToolbar && node instanceof HTMLElement) {
+				node.style.transform = ''
+				slideDelta = undefined
+				slideQueued = false
+				const region = regionOfToolbar(target)
+				if (region === undefined) disarmSlide()
+				else
+					armSlide(target, region, pending, {
+						recenter: slideGrabOffset === undefined,
+					})
+			}
+		}
 	})
 }
 
@@ -709,18 +732,14 @@ function rearmSlideAfterStructure(): void {
 		disarmSlide()
 		return
 	}
-	const node = barRegistry.elementOfToolbar(target)
-	if (node instanceof HTMLElement) node.style.transform = ''
-	slideDelta = undefined
-	slideQueued = false
-	const region = regionOfToolbar(target)
-	if (region === undefined) {
-		disarmSlide()
-		return
-	}
-	armSlide(target, region, event, {
-		recenter: slideGrabOffset === undefined,
-	})
+	// Declarative adapter: the re-render has not flushed yet, so the DOM
+	// still shows the pre-commit structure — measuring now would freeze a
+	// stale `resting` offset into the frame and the fresh toolbar would not
+	// stick under the cursor. Disarm (drop the stale follow) and stash the
+	// pointer event; the `nextTick` flush below re-arms against fresh nodes
+	// (same shape as `armSlide … recenter when slideGrabOffset === undefined`).
+	disarmSlide()
+	pendingSlideRearmEvent = event
 }
 
 function applyDragChrome(): void {
