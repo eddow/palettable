@@ -45,6 +45,7 @@ import {
 	type HighlightState,
 	type Hoverable,
 	isActionPoint,
+	isDrawerItem,
 	isInlineSpec,
 	isValuedPoint,
 	type LayoutOp,
@@ -1344,8 +1345,9 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 	}
 
 	/**
-	 * Find the live toolbar array holding `item` (borders + parking).
-	 * Identity scan — position is never trusted across renders.
+	 * Find the live toolbar array holding `item` (borders + parking + drawer
+	 * subtrees, recursively). Identity scan — position is never trusted
+	 * across renders.
 	 */
 	function findToolbarOf(
 		live: ReturnType<PaletteCore['layout']['getLayout']>,
@@ -1354,12 +1356,30 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 		for (const region of REGIONS) {
 			for (const track of live.borders[region]) {
 				for (const slot of track) {
-					if (slot.toolbar.includes(item)) return slot.toolbar
+					const found = findToolbarIn(slot.toolbar, item)
+					if (found !== undefined) return found
 				}
 			}
 		}
 		for (const toolbar of live.parking) {
-			if (toolbar.includes(item)) return toolbar
+			const found = findToolbarIn(toolbar, item)
+			if (found !== undefined) return found
+		}
+		return undefined
+	}
+
+	/**
+	 * Identity scan of one toolbar plus every drawer child track nested
+	 * inside it (recursively) for the toolbar holding `item`.
+	 */
+	function findToolbarIn(toolbar: Toolbar, item: ToolbarItem): Toolbar | undefined {
+		if (toolbar.includes(item)) return toolbar
+		for (const entry of toolbar) {
+			if (!isDrawerItem(entry)) continue
+			for (const slot of entry.toolbar) {
+				const found = findToolbarIn(slot.toolbar, item)
+				if (found !== undefined) return found
+			}
 		}
 		return undefined
 	}
@@ -1368,6 +1388,9 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 	 * Live item location for an item object (identity scan — position is
 	 * never trusted across renders). Used by the configurator delete path
 	 * so it removes the inspected tool wherever a drag has moved it.
+	 * Drawer children resolve to a `drawer` container location (root +
+	 * drawer path + slot + item index) so delete/inspect-following work
+	 * inside popups too.
 	 */
 	function locationOfItem(item: ToolbarItem): import('@palettable/core').ItemLocation | undefined {
 		const live = core.layout.getLayout()
@@ -1387,6 +1410,13 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 							toolbarIndex: slotIndex,
 							itemIndex,
 						}
+					const drawer = locationOfItemInDrawer(
+						toolbar,
+						item,
+						{ container: 'border', region, trackIndex, toolbarIndex: slotIndex },
+						[]
+					)
+					if (drawer !== undefined) return drawer
 				}
 			}
 		}
@@ -1394,6 +1424,48 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 			const toolbar = live.parking[toolbarIndex]!
 			const itemIndex = toolbar.indexOf(item)
 			if (itemIndex >= 0) return { container: 'parking', toolbarIndex, itemIndex }
+			const drawer = locationOfItemInDrawer(
+				toolbar,
+				item,
+				{ container: 'parking', toolbarIndex },
+				[]
+			)
+			if (drawer !== undefined) return drawer
+		}
+		return undefined
+	}
+
+	/**
+	 * Recursive drawer-subtree scan for `item`: every drawer item's child
+	 * track is searched for the item, accumulating the drawer path from the
+	 * root container down to the directly owning drawer.
+	 */
+	function locationOfItemInDrawer(
+		toolbar: Toolbar,
+		item: ToolbarItem,
+		root:
+			| {
+					readonly container: 'border'
+					readonly region: PaletteRegion
+					readonly trackIndex: number
+					readonly toolbarIndex: number
+			  }
+			| { readonly container: 'parking'; readonly toolbarIndex: number },
+		path: readonly ToolbarItem[]
+	): import('@palettable/core').ItemLocation | undefined {
+		for (const entry of toolbar) {
+			if (!isDrawerItem(entry)) continue
+			const child = entry.toolbar
+			const entryPath = [...path, entry]
+			for (let slotIndex = 0; slotIndex < child.length; slotIndex += 1) {
+				const childToolbar = child[slotIndex]?.toolbar
+				if (childToolbar === undefined) continue
+				const itemIndex = childToolbar.indexOf(item)
+				if (itemIndex >= 0)
+					return { container: 'drawer', root, path: entryPath, slotIndex, itemIndex }
+				const deeper = locationOfItemInDrawer(childToolbar, item, root, entryPath)
+				if (deeper !== undefined) return deeper
+			}
 		}
 		return undefined
 	}
@@ -3177,10 +3249,22 @@ export function createIDE(container: HTMLElement, options: IdeOptions): IdeHandl
 	/** Resolve the live item object behind a rendered wrapper (identity scan).
 	 * Drawer-child wrappers live inside a hierarchical popup
 	 * (`[data-drawer-track]`): they have no border origin, so they resolve
-	 * to `undefined` (no inspect-drag — mirrors the `createDrag` catch in
-	 * `startToolDrag`/`startToolbarDrag`). */
+	 * through the drawer path instead — the popup's bars are live
+	 * drop/drag/inspect surfaces (same `item-gap` session path as borders),
+	 * and `toolbarOfBar` already scans drawer subtrees via `findDrawerBar`.
+	 * Resolving them to `undefined` here would leave every drawer-child
+	 * guard dead (no inspect, no drag, no sub-drawer toggle).
+	 */
 	function itemOfWrapper(wrapper: HTMLElement): ToolbarItem | undefined {
-		if (wrapper.closest('[data-drawer-track]')) return undefined
+		if (wrapper.closest('[data-drawer-track]')) {
+			const bar = wrapper.closest('.toolbar')
+			if (!(bar instanceof HTMLElement) || !bar.contains(wrapper)) return undefined
+			const toolbar = toolbarOfBar(bar)
+			if (toolbar === undefined) return undefined
+			const drawerIndex = Number(wrapper.dataset.itemIndex ?? '-1')
+			if (!Number.isInteger(drawerIndex) || drawerIndex < 0) return undefined
+			return toolbar[drawerIndex]
+		}
 		const live = core.layout.getLayout()
 		const itemIndex = Number(wrapper.dataset.itemIndex ?? '-1')
 		if (!Number.isInteger(itemIndex) || itemIndex < 0) return undefined

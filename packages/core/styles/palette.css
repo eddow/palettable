@@ -15,11 +15,11 @@
 	cursor: grab;
 }
 
-.palette-ide.editing .toolbar:hover {
+.palette-ide.editing .toolbar:hover:not(:has(.palettable-drawer__popup:hover)) {
 	z-index: 2;
 }
 
-.palette-ide.editing .toolbar:hover::before {
+.palette-ide.editing .toolbar:hover:not(:has(.palettable-drawer__popup:hover))::before {
 	opacity: 1;
 	background: rgba(96, 165, 250, 0.12);
 	/* Inset ring only: no outer glow bleeding past neighbouring DZs. */
@@ -348,7 +348,13 @@
  * render inline inside a border toolbar, so a descendant selector would leak
  * the PARENT axis onto child bars (a horizontal drawer bar inside a vertical
  * border would take top/bottom handles). Child bars follow their own child
- * axis via the popup rules below. */
+ * axis via the popup rules below.
+ * Hover isolation (`:not(:has(popup:hover))`): CSS `:hover` matches
+ * ANCESTORS of the hovered element, so hovering anything inside a drawer
+ * popup also matches `:hover` on every ancestor `.toolbar` — the outer
+ * toolbar would paint its own handle alongside the inner one. While a nested
+ * popup is hovered only the innermost toolbar keeps its handle. The
+ * `[data-dragged]` branch is untouched (not hover-derived). */
 @container palette style(--layout: horizontal) {
 	.palette-ide.editing:not(.dragging)
 		.toolbar-border
@@ -362,7 +368,7 @@
 		.toolbar-border
 		> .toolbar-track
 		> .toolbar-track-slot
-		> .toolbar:hover,
+		> .toolbar:hover:not(:has(.palettable-drawer__popup:hover)),
 	.palette-ide.editing.dragging
 		.toolbar-border
 		> .toolbar-track
@@ -387,7 +393,7 @@
 		.toolbar-border
 		> .toolbar-track
 		> .toolbar-track-slot
-		> .toolbar:hover,
+		> .toolbar:hover:not(:has(.palettable-drawer__popup:hover)),
 	.palette-ide.editing.dragging
 		.toolbar-border
 		> .toolbar-track
@@ -403,13 +409,15 @@
  * (perpendicular to the parent), so the handle sides follow the bar's own
  * axis — a horizontal child bar (e.g. inside a left/right-border drawer)
  * takes left/right handles, a vertical child bar top/bottom. Direct-child
- * scope per popup level so nested drawers resolve their own axis. */
+ * scope per popup level so nested drawers resolve their own axis. Same hover
+ * isolation as borders: an ancestor drawer bar suppresses its own handle
+ * while a nested popup inside it is hovered. */
 @container palette style(--layout: horizontal) {
 	.palette-ide.editing:not(.dragging)
 		.palettable-drawer__popup
 		> .toolbar-track
 		> .toolbar-track-slot
-		> .toolbar:hover {
+		> .toolbar:hover:not(:has(.palettable-drawer__popup:hover)) {
 		border-radius: 4px;
 		border-left: calc(var(--palette-dz-size) * 2) double;
 		border-right: calc(var(--palette-dz-size) * 2) double;
@@ -421,14 +429,14 @@
 		.palettable-drawer__popup
 		> .toolbar-track
 		> .toolbar-track-slot
-		> .toolbar:hover {
+		> .toolbar:hover:not(:has(.palettable-drawer__popup:hover)) {
 		border-radius: 4px;
 		border-top: calc(var(--palette-dz-size) * 2) double;
 		border-bottom: calc(var(--palette-dz-size) * 2) double;
 	}
 }
 
-.palette-ide.editing .toolbar:hover {
+.palette-ide.editing .toolbar:hover:not(:has(.palettable-drawer__popup:hover)) {
 	background: rgba(96, 165, 250, 0.12);
 	border-color: rgba(191, 219, 254, 0.7);
 }

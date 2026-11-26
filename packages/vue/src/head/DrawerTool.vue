@@ -120,6 +120,7 @@ function childContextFor(toolbar: Toolbar, item: ToolbarItem): HeadContext {
 		item,
 		surface: { axis: childAxis.value, region: childRegion.value },
 		region: childRegion.value,
+		inspectedItem: props.context.inspectedItem,
 		theme: props.themeEnabled ?? true ? props.context.theme : undefined,
 	}
 }
@@ -380,7 +381,7 @@ watch(open, (isOpen) => {
 			:editing="context.isEditing?.() ?? false"
 			:context-for="(toolbar, item) => childContextFor(toolbar, item)"
 			:theme-enabled="themeEnabled"
-			:inspected-item="undefined"
+			:inspected-item="context.inspectedItem"
 			@drawer-pointermove="(event) => context.onDrawerPointermove?.(event)"
 			@drawer-pointerover="(event) => context.onDrawerPointerover?.(event)"
 		/></slot></div>

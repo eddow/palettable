@@ -31,6 +31,7 @@ import {
 	type DropZone,
 	type HighlightState,
 	type Hoverable,
+	isDrawerItem,
 	type PaletteCore,
 	type PaletteRegion,
 	type Toolbar,
@@ -1032,6 +1033,7 @@ function contextFor(
 		display: display.value,
 		iconResolver: props.iconResolver,
 		theme: themeSetting.value,
+		inspectedItem: inspected.value,
 		onOpenConsole: (mode) => props.consoleStore.open(mode),
 		onInspect: () => {
 			inspected.value = item
@@ -1054,12 +1056,32 @@ function findToolbarOf(live: ReturnType<PaletteCore['layout']['getLayout']>, ite
 	for (const region of ['top', 'right', 'bottom', 'left'] as const) {
 		for (const track of live.borders[region]) {
 			for (const slot of track) {
-				if (slot.toolbar.includes(item)) return slot.toolbar
+				const found = findToolbarIn(slot.toolbar, item)
+				if (found !== undefined) return found
 			}
 		}
 	}
 	for (const toolbar of live.parking) {
-		if (toolbar.includes(item)) return toolbar
+		const found = findToolbarIn(toolbar, item)
+		if (found !== undefined) return found
+	}
+	return undefined
+}
+
+/**
+ * Identity scan of one toolbar plus every drawer child track nested inside
+ * it (recursively) for the toolbar holding `item`. Mirrors the vanilla
+ * `findToolbarIn`: drawer children are live inspect/delete targets, not
+ * second-class nodes.
+ */
+function findToolbarIn(toolbar: Toolbar, item: ToolbarItem): Toolbar | undefined {
+	if (toolbar.includes(item)) return toolbar
+	for (const entry of toolbar) {
+		if (!isDrawerItem(entry)) continue
+		for (const slot of entry.toolbar) {
+			const found = findToolbarIn(slot.toolbar, item)
+			if (found !== undefined) return found
+		}
 	}
 	return undefined
 }
@@ -1076,6 +1098,13 @@ function locationOfItem(item: ToolbarItem): import('@palettable/core').ItemLocat
 				const itemIndex = toolbar.indexOf(item)
 				if (itemIndex >= 0)
 					return { container: 'border', region, trackIndex, toolbarIndex: slotIndex, itemIndex }
+				const drawer = locationOfItemInDrawer(
+					toolbar,
+					item,
+					{ container: 'border', region, trackIndex, toolbarIndex: slotIndex },
+					[]
+				)
+				if (drawer !== undefined) return drawer
 			}
 		}
 	}
@@ -1083,6 +1112,38 @@ function locationOfItem(item: ToolbarItem): import('@palettable/core').ItemLocat
 		const toolbar = liveLayout.parking[toolbarIndex]!
 		const itemIndex = toolbar.indexOf(item)
 		if (itemIndex >= 0) return { container: 'parking', toolbarIndex, itemIndex }
+		const drawer = locationOfItemInDrawer(toolbar, item, { container: 'parking', toolbarIndex }, [])
+		if (drawer !== undefined) return drawer
+	}
+	return undefined
+}
+
+/**
+ * Recursive drawer-subtree scan for `item`, accumulating the drawer path
+ * from the root container down to the directly owning drawer. Mirrors the
+ * vanilla `locationOfItemInDrawer`.
+ */
+function locationOfItemInDrawer(
+	toolbar: Toolbar,
+	item: ToolbarItem,
+	root:
+		| { readonly container: 'border'; readonly region: PaletteRegion; readonly trackIndex: number; readonly toolbarIndex: number }
+		| { readonly container: 'parking'; readonly toolbarIndex: number },
+	path: readonly ToolbarItem[]
+): import('@palettable/core').ItemLocation | undefined {
+	for (const entry of toolbar) {
+		if (!isDrawerItem(entry)) continue
+		const child = entry.toolbar
+		const entryPath = [...path, entry]
+		for (let slotIndex = 0; slotIndex < child.length; slotIndex += 1) {
+			const childToolbar = child[slotIndex]?.toolbar
+			if (childToolbar === undefined) continue
+			const itemIndex = childToolbar.indexOf(item)
+			if (itemIndex >= 0)
+				return { container: 'drawer', root, path: entryPath, slotIndex, itemIndex }
+			const deeper = locationOfItemInDrawer(childToolbar, item, root, entryPath)
+			if (deeper !== undefined) return deeper
+		}
 	}
 	return undefined
 }

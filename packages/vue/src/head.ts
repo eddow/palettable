@@ -84,6 +84,14 @@ export type HeadContext = {
 	/** Drawer-child hover routing (drag paint + commit inside popups). */
 	readonly onDrawerPointermove?: (event: PointerEvent) => void
 	readonly onDrawerPointerover?: (event: PointerEvent) => void
+	/**
+	 * Live inspected item (the tool selected for the configurator), threaded
+	 * by the IDE shell so drawer-child bars render the same `data-inspected`
+	 * marker as border bars. Drawer popups nest inside head components —
+	 * outside the border emit chain — so the marker cannot arrive via props
+	 * alone and travels on the context instead.
+	 */
+	readonly inspectedItem?: ToolbarItem | undefined
 }
 
 /** Resolve the point id a tool item binds (canonical spec id). */
